@@ -4,10 +4,13 @@ const util = require('../lib/util');
 const gameLogic = require('../game-logic');
 const sat = require('sat')
 
+let nextUid = 1;
+
 exports.MassFood = class {
 
     constructor(playerFiring, cellIndex, mass) {
-        this.id = playerFiring.id;
+        this.uid = nextUid++;
+        this.id = playerFiring.id; // The player who fired it
         this.num = cellIndex;
         this.mass = mass;
         this.hue = playerFiring.hue;

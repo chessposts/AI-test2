@@ -8,11 +8,26 @@ const drawRoundObject = (position, radius, graph) => {
     graph.stroke();
 }
 
-const drawFood = (position, food, graph) => {
+const drawPolygon = (position, radius, sides, graph) => {
+    graph.beginPath();
+    for (let i = 0; i < sides; i++) {
+        let point = circlePoint(position, radius, i * FULL_ANGLE / sides);
+        graph.lineTo(point.x, point.y);
+    }
+    graph.closePath();
+    graph.fill();
+    graph.stroke();
+}
+
+const drawFood = (position, food, sides, graph) => {
     graph.fillStyle = 'hsl(' + food.hue + ', 100%, 50%)';
     graph.strokeStyle = 'hsl(' + food.hue + ', 100%, 45%)';
     graph.lineWidth = 0;
-    drawRoundObject(position, food.radius, graph);
+    if (sides < 10) {
+        drawPolygon(position, food.radius, sides, graph);
+    } else {
+        drawRoundObject(position, food.radius, graph);
+    }
 };
 
 const drawVirus = (position, virus, graph) => {

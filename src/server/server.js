@@ -5,6 +5,7 @@ const express = require('express');
 const app = express();
 const http = require('http').Server(app);
 const io = require('socket.io')(http);
+const { performance } = require('perf_hooks'); // Not a global before Node 16
 const SAT = require('sat');
 
 const gameLogic = require('./game-logic');
@@ -12,6 +13,8 @@ const loggingRepositry = require('./repositories/logging-repository');
 const chatRepository = require('./repositories/chat-repository');
 const config = require('../../config');
 const util = require('./lib/util');
+const validate = require('./lib/validate');
+const LoginLimiter = require('./lib/loginLimiter');
 const mapUtils = require('./map/map');
 const {getPosition} = require("./lib/entityUtils");
 
@@ -19,10 +22,13 @@ let map = new mapUtils.Map(config);
 
 let sockets = {};
 let spectators = [];
+const spectatorFood = {}; // Which food each spectator already knows about
 const INIT_MASS_LOG = util.mathLog(config.defaultPlayerMass, config.slowBase);
 
 let leaderboard = [];
 let leaderboardChanged = false;
+
+const loginLimiter = new LoginLimiter(config.maxLoginAttempts, config.loginBlockMinutes * 60 * 1000);
 
 const Vector = SAT.Vector;
 
@@ -45,7 +51,7 @@ io.on('connection', function (socket) {
 
 function generateSpawnpoint() {
     let radius = util.massToRadius(config.defaultPlayerMass);
-    return getPosition(config.newPlayerInitialPosition === 'farthest', radius, map.players.data)
+    return getPosition(config.newPlayerInitialPosition === 'farthest', radius, map.players.getAllCells())
 }
 
 
@@ -53,23 +59,23 @@ const addPlayer = (socket) => {
     var currentPlayer = new mapUtils.playerUtils.Player(socket.id);
 
     socket.on('gotit', function (clientPlayerData) {
-        console.log('[INFO] Player ' + clientPlayerData.name + ' connecting!');
-        currentPlayer.init(generateSpawnpoint(), config.defaultPlayerMass);
+        const name = validate.playerName(clientPlayerData);
 
         if (map.players.findIndexByID(socket.id) > -1) {
             console.log('[INFO] Player ID is already connected, kicking.');
             socket.disconnect();
-        } else if (!util.validNick(clientPlayerData.name)) {
+        } else if (name === null) {
             socket.emit('kick', 'Invalid username.');
             socket.disconnect();
         } else {
-            console.log('[INFO] Player ' + clientPlayerData.name + ' connected!');
+            console.log('[INFO] Player ' + name + ' connected!');
             sockets[socket.id] = socket;
 
-            const sanitizedName = clientPlayerData.name.replace(/(<([^>]+)>)/ig, '');
-            clientPlayerData.name = sanitizedName;
-
-            currentPlayer.clientProvidedData(clientPlayerData);
+            currentPlayer.init(generateSpawnpoint(), config.defaultPlayerMass);
+            currentPlayer.clientProvidedData({
+                name,
+                ...validate.screenSize(clientPlayerData, config.maxScreenWidth, config.maxScreenHeight)
+            });
             map.players.pushNew(currentPlayer);
             io.emit('playerJoin', { name: currentPlayer.name });
             console.log('Total players: ' + map.players.data.length);
@@ -82,13 +88,12 @@ const addPlayer = (socket) => {
     });
 
     socket.on('windowResized', (data) => {
-        currentPlayer.screenWidth = data.screenWidth;
-        currentPlayer.screenHeight = data.screenHeight;
+        Object.assign(currentPlayer, validate.screenSize(data, config.maxScreenWidth, config.maxScreenHeight));
     });
 
     socket.on('respawn', () => {
         map.players.removePlayerByID(currentPlayer.id);
-        socket.emit('welcome', currentPlayer, {
+        socket.emit('welcome', mapUtils.extractPlayer(currentPlayer), {
             width: config.gameWidth,
             height: config.gameHeight
         });
@@ -97,36 +102,51 @@ const addPlayer = (socket) => {
 
     socket.on('disconnect', () => {
         map.players.removePlayerByID(currentPlayer.id);
+        delete sockets[socket.id];
+        if (currentPlayer.name === null) return; // Never joined the game
         console.log('[INFO] User ' + currentPlayer.name + ' has disconnected');
         socket.broadcast.emit('playerDisconnect', { name: currentPlayer.name });
     });
 
     socket.on('playerChat', (data) => {
-        var _sender = data.sender.replace(/(<([^>]+)>)/ig, '');
-        var _message = data.message.replace(/(<([^>]+)>)/ig, '');
+        const message = validate.chatMessage(data);
+        if (message === null || currentPlayer.name === null) return;
 
         if (config.logChat === 1) {
-            console.log('[CHAT] [' + (new Date()).getHours() + ':' + (new Date()).getMinutes() + '] ' + _sender + ': ' + _message);
+            console.log('[CHAT] [' + (new Date()).getHours() + ':' + (new Date()).getMinutes() + '] ' + currentPlayer.name + ': ' + message);
         }
 
         socket.broadcast.emit('serverSendPlayerChat', {
             sender: currentPlayer.name,
-            message: _message.substring(0, 35)
+            message
         });
 
-        chatRepository.logChatMessage(_sender, _message, currentPlayer.ipAddress)
+        chatRepository.logChatMessage(currentPlayer.name, message, currentPlayer.ipAddress)
             .catch((err) => console.error("Error when attempting to log chat message", err));
     });
 
-    socket.on('pass', async (data) => {
-        const password = data[0];
-        if (password === config.adminPass) {
+    socket.on('pass', (data) => {
+        if (currentPlayer.name === null) return; // Has not joined the game yet
+
+        const address = socket.handshake.address;
+        if (!config.adminPass) {
+            socket.emit('serverMSG', 'Admin login is turned off on this server.');
+            return;
+        }
+        if (loginLimiter.isBlocked(address)) {
+            socket.emit('serverMSG', 'Too many attempts, try again later.');
+            return;
+        }
+
+        if (validate.commandArgs(data)[0] === config.adminPass) {
+            loginLimiter.clear(address);
             console.log('[ADMIN] ' + currentPlayer.name + ' just logged in as an admin.');
             socket.emit('serverMSG', 'Welcome back ' + currentPlayer.name);
             socket.broadcast.emit('serverMSG', currentPlayer.name + ' just logged in as an admin.');
             currentPlayer.admin = true;
         } else {
-            console.log('[ADMIN] ' + currentPlayer.name + ' attempted to log in with the incorrect password: ' + password);
+            loginLimiter.addFailure(address);
+            console.log('[ADMIN] ' + currentPlayer.name + ' attempted to log in with an incorrect password.');
 
             socket.emit('serverMSG', 'Password incorrect, attempt logged.');
 
@@ -141,44 +161,28 @@ const addPlayer = (socket) => {
             return;
         }
 
-        var reason = '';
-        var worked = false;
-        for (let playerIndex in map.players.data) {
-            let player = map.players.data[playerIndex];
-            if (player.name === data[0] && !player.admin && !worked) {
-                if (data.length > 1) {
-                    for (var f = 1; f < data.length; f++) {
-                        if (f === data.length) {
-                            reason = reason + data[f];
-                        }
-                        else {
-                            reason = reason + data[f] + ' ';
-                        }
-                    }
-                }
-                if (reason !== '') {
-                    console.log('[ADMIN] User ' + player.name + ' kicked successfully by ' + currentPlayer.name + ' for reason ' + reason);
-                }
-                else {
-                    console.log('[ADMIN] User ' + player.name + ' kicked successfully by ' + currentPlayer.name);
-                }
-                socket.emit('serverMSG', 'User ' + player.name + ' was kicked by ' + currentPlayer.name);
-                sockets[player.id].emit('kick', reason);
-                sockets[player.id].disconnect();
-                map.players.removePlayerByIndex(playerIndex);
-                worked = true;
-            }
-        }
-        if (!worked) {
+        const [name, ...reasonWords] = validate.commandArgs(data);
+        const player = map.players.data.find(player => player.name === name && !player.admin);
+        if (!player) {
             socket.emit('serverMSG', 'Could not locate user or user is an admin.');
+            return;
         }
+
+        const reason = reasonWords.join(' ');
+        console.log('[ADMIN] User ' + player.name + ' kicked successfully by ' + currentPlayer.name + (reason ? ' for reason ' + reason : ''));
+        socket.emit('serverMSG', 'User ' + player.name + ' was kicked by ' + currentPlayer.name);
+
+        const playerSocket = sockets[player.id];
+        playerSocket.emit('kick', reason);
+        playerSocket.disconnect(); // The disconnect handler removes the player from the map
     });
 
     // Heartbeat function, update everytime.
     socket.on('0', (target) => {
-        currentPlayer.lastHeartbeat = new Date().getTime();
-        if (target.x !== currentPlayer.x || target.y !== currentPlayer.y) {
-            currentPlayer.target = target;
+        currentPlayer.setLastHeartbeat();
+        const newTarget = validate.target(target);
+        if (newTarget !== null) {
+            currentPlayer.target = newTarget;
         }
     });
 
@@ -200,9 +204,17 @@ const addPlayer = (socket) => {
 
 const addSpectator = (socket) => {
     socket.on('gotit', function () {
+        if (spectators.includes(socket.id)) return;
         sockets[socket.id] = socket;
         spectators.push(socket.id);
+        spectatorFood[socket.id] = new Set();
         io.emit('playerJoin', { name: '' });
+    });
+
+    socket.on('disconnect', () => {
+        spectators = spectators.filter(id => id !== socket.id);
+        delete spectatorFood[socket.id];
+        delete sockets[socket.id];
     });
 
     socket.emit("welcome", {}, {
@@ -215,6 +227,7 @@ const tickPlayer = (currentPlayer) => {
     if (currentPlayer.lastHeartbeat < new Date().getTime() - config.maxHeartbeatInterval) {
         sockets[currentPlayer.id].emit('kick', 'Last heartbeat received over ' + config.maxHeartbeatInterval + ' ago.');
         sockets[currentPlayer.id].disconnect();
+        return;
     }
 
     currentPlayer.move(config.slowBase, config.gameWidth, config.gameHeight, INIT_MASS_LOG);
@@ -264,7 +277,7 @@ const tickPlayer = (currentPlayer) => {
 };
 
 const tickGame = () => {
-    map.players.data.forEach(tickPlayer);
+    [...map.players.data].forEach(tickPlayer); // A copy, because players can be removed during the loop
     map.massFood.move(config.gameWidth, config.gameHeight);
 
     map.players.handleCollisions(function (gotEaten, eater) {
@@ -275,7 +288,7 @@ const tickGame = () => {
         const playerDied = map.players.removeCell(gotEaten.playerIndex, gotEaten.cellIndex);
         if (playerDied) {
             let playerGotEaten = map.players.data[gotEaten.playerIndex];
-            io.emit('playerDied', { name: playerGotEaten.name }); //TODO: on client it is `playerEatenName` instead of `name`
+            io.emit('playerDied', { name: playerGotEaten.name });
             sockets[playerGotEaten.id].emit('RIP');
             map.players.removePlayerByIndex(gotEaten.playerIndex);
         }
@@ -311,8 +324,8 @@ const gameloop = () => {
 
 const sendUpdates = () => {
     spectators.forEach(updateSpectator);
-    map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses) {
-        sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses);
+    map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, foodChanges, visibleMass, visibleViruses) {
+        sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, foodChanges, visibleMass, visibleViruses, gameTime);
         if (leaderboardChanged) {
             sendLeaderboard(sockets[playerData.id]);
         }
@@ -337,13 +350,33 @@ const updateSpectator = (socketID) => {
         id: socketID,
         name: ''
     };
-    sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data, map.food.data, map.massFood.data, map.viruses.data);
+    sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data.map(mapUtils.extractPlayer),
+        mapUtils.getFoodChanges(map.food.data, spectatorFood[socketID]), map.massFood.data.map(mapUtils.extractMassFood), map.viruses.data, gameTime);
     if (leaderboardChanged) {
         sendLeaderboard(sockets[socketID]);
     }
 }
 
-setInterval(tickGame, 1000 / 60);
+// Runs as many ticks as the elapsed time calls for, so the game speed does not depend on timer accuracy.
+// `gameTime` is sent with every update: it tells the clients exactly when the positions were valid.
+const TICK_LENGTH = 1000 / 60;
+const MAX_CATCH_UP = 250;
+let gameTime = 0;
+let unprocessedTime = 0;
+let lastRun = performance.now();
+
+const runTicks = () => {
+    const now = performance.now();
+    unprocessedTime += Math.min(now - lastRun, MAX_CATCH_UP);
+    lastRun = now;
+    while (unprocessedTime >= TICK_LENGTH) {
+        tickGame();
+        gameTime += TICK_LENGTH;
+        unprocessedTime -= TICK_LENGTH;
+    }
+};
+
+setInterval(runTicks, TICK_LENGTH);
 setInterval(gameloop, 1000);
 setInterval(sendUpdates, 1000 / config.networkUpdateFactor);
 

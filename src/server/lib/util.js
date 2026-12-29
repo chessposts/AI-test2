@@ -41,7 +41,7 @@ exports.randomPosition = function (radius) {
 };
 
 exports.uniformPosition = function (points, radius) {
-    var bestCandidate, maxDistance = 0;
+    var bestCandidate, maxDistance = -Infinity;
     var numberOfCandidates = 10;
 
     if (points.length === 0) {
@@ -64,8 +64,6 @@ exports.uniformPosition = function (points, radius) {
         if (minDistance > maxDistance) {
             bestCandidate = candidate;
             maxDistance = minDistance;
-        } else {
-            return exports.randomPosition(radius);
         }
     }
 

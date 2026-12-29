@@ -11,8 +11,11 @@ const MIN_DISTANCE = 50;
 const PUSHING_AWAY_SPEED = 1.1;
 const MERGE_TIMER = 15;
 
+let nextCellId = 1;
+
 class Cell {
     constructor(x, y, mass, speed) {
+        this.id = nextCellId++; // Lets clients follow a cell from one update to the next
         this.x = x;
         this.y = y;
         this.mass = mass;
@@ -91,6 +94,9 @@ exports.Player = class {
         this.screenWidth = null;
         this.screenHeight = null;
         this.timeToMerge = null;
+        // Empty until `init`, so that messages arriving before the player joins are harmless
+        this.cells = [];
+        this.target = { x: 0, y: 0 };
         this.setLastHeartbeat();
     }
 
@@ -98,6 +104,7 @@ exports.Player = class {
     init(position, defaultPlayerMass) {
         this.cells = [new Cell(position.x, position.y, defaultPlayerMass, MIN_SPEED)];
         this.massTotal = defaultPlayerMass;
+        this.knownFood = new Set(); // Food that the client has been told about
         this.x = position.x;
         this.y = position.y;
         this.target = {
@@ -326,6 +333,10 @@ exports.PlayerManager = class {
                 );
             }
         }
+    }
+
+    getAllCells() {
+        return this.data.flatMap(player => player.cells);
     }
 
     getTopPlayers() {

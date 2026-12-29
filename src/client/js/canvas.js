@@ -20,6 +20,7 @@ class Canvas {
             self.directionUp(event);
         }, false);
         this.cv.addEventListener('keydown', this.directionDown, false);
+        this.cv.addEventListener('blur', () => self.releaseDirections(), false);
         this.cv.addEventListener('touchstart', this.touchInput, false);
         this.cv.addEventListener('touchmove', this.touchInput, false);
         this.cv.parent = self;
@@ -49,6 +50,14 @@ class Canvas {
     			this.socket.emit('0', this.target);
     		}
     	}
+    }
+
+    // Forget held arrow keys when the canvas loses focus, because their keyup will go elsewhere.
+    releaseDirections() {
+        if (!this.directionLock) return;
+        this.directions = [];
+        this.directionLock = false;
+        this.updateTarget(this.directions);
     }
 
     // Updates the direction array including information about the new direction.
@@ -109,14 +118,14 @@ class Canvas {
 
     // Register when the mouse goes off the canvas.
     outOfBounds() {
-        if (!global.continuity) {
+        if (!global.continuity && !this.parent.directionLock) {
             this.parent.target = { x : 0, y: 0 };
             global.target = this.parent.target;
         }
     }
 
     gameInput(mouse) {
-    	if (!this.directionLock) {
+    	if (!this.parent.directionLock) {
     		this.parent.target.x = mouse.clientX - this.width / 2;
     		this.parent.target.y = mouse.clientY - this.height / 2;
             global.target = this.parent.target;
@@ -126,7 +135,7 @@ class Canvas {
     touchInput(touch) {
         touch.preventDefault();
         touch.stopPropagation();
-    	if (!this.directionLock) {
+    	if (!this.parent.directionLock) {
     		this.parent.target.x = touch.touches[0].clientX - this.width / 2;
     		this.parent.target.y = touch.touches[0].clientY - this.height / 2;
             global.target = this.parent.target;

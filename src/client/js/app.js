@@ -3,9 +3,11 @@ var render = require('./render');
 var ChatClient = require('./chat-client');
 var Canvas = require('./canvas');
 var global = require('./global');
+var Snapshots = require('./snapshots');
 
 var playerNameInput = document.getElementById('playerNameInput');
 var socket;
+var menuTimer;
 
 var debug = function (args) {
     if (console && console.log) {
@@ -18,6 +20,15 @@ if (/Android|webOS|iPhone|iPad|iPod|BlackBerry/i.test(navigator.userAgent)) {
 }
 
 function startGame(type) {
+    clearTimeout(menuTimer);
+    if (socket && (!socket.connected || global.playerType !== type)) {
+        // The old connection is dead, or was opened for the other mode, so start a new one.
+        socket.off();
+        socket.close();
+        socket = undefined;
+    }
+    global.kicked = false;
+
     global.playerName = playerNameInput.value.replace(/(<([^>]+)>)/ig, '').substring(0, 25);
     global.playerType = type;
 
@@ -112,10 +123,7 @@ var player = {
 };
 global.player = player;
 
-var foods = [];
-var viruses = [];
-var fireFood = [];
-var users = [];
+var snapshots = new Snapshots();
 var leaderboard = [];
 var target = { x: player.x, y: player.y };
 global.target = target;
@@ -123,17 +131,20 @@ global.target = target;
 window.canvas = new Canvas();
 window.chat = new ChatClient();
 
-var visibleBorderSetting = document.getElementById('visBord');
-visibleBorderSetting.onchange = settings.toggleBorder;
+// Connects a checkbox in the settings menu to one of the chat client's setters.
+function setupSetting(id, isEnabled, setEnabled) {
+    var checkbox = document.getElementById(id);
+    checkbox.checked = isEnabled;
+    checkbox.onchange = function () {
+        setEnabled.call(window.chat, checkbox.checked);
+    };
+}
 
-var showMassSetting = document.getElementById('showMass');
-showMassSetting.onchange = settings.toggleMass;
-
-var continuitySetting = document.getElementById('continuity');
-continuitySetting.onchange = settings.toggleContinuity;
-
-var roundFoodSetting = document.getElementById('roundFood');
-roundFoodSetting.onchange = settings.toggleRoundFood;
+setupSetting('visBord', global.borderDraw, window.chat.setBorder);
+setupSetting('showMass', global.toggleMassState === 1, window.chat.setMass);
+setupSetting('continuity', global.continuity, window.chat.setContinuity);
+setupSetting('roundFood', global.foodSides >= 10, window.chat.setRoundFood);
+setupSetting('darkMode', false, window.chat.setDarkMode);
 
 var c = window.canvas.cv;
 var graph = c.getContext('2d');
@@ -148,10 +159,29 @@ $("#split").click(function () {
     window.canvas.reenviar = false;
 });
 
+function stopAnimation() {
+    if (global.animLoopHandle) {
+        window.cancelAnimationFrame(global.animLoopHandle);
+        global.animLoopHandle = undefined;
+    }
+}
+
+// Shows a message for a moment, then goes back to the start menu.
+function endGame(message) {
+    global.gameStart = false;
+    render.drawErrorMessage(message, graph, global.screen);
+    clearTimeout(menuTimer);
+    menuTimer = window.setTimeout(() => {
+        document.getElementById('gameAreaWrapper').style.opacity = 0;
+        document.getElementById('startMenuWrapper').style.maxHeight = '1000px';
+        stopAnimation();
+    }, 2500);
+}
+
 function handleDisconnect() {
     socket.close();
     if (!global.kicked) { // We have a more specific error message 
-        render.drawErrorMessage('Disconnected!', graph, global.screen);
+        endGame('Disconnected!');
     }
 }
 
@@ -170,6 +200,7 @@ function setupSocket(socket) {
 
     // Handle connection.
     socket.on('welcome', function (playerSettings, gameSizes) {
+        snapshots.reset();
         player = playerSettings;
         player.name = global.playerName;
         player.screenWidth = global.screen.width;
@@ -181,8 +212,9 @@ function setupSocket(socket) {
         global.gameStart = true;
         window.chat.addSystemLine('Connected to the game!');
         window.chat.addSystemLine('Type <b>-help</b> for a list of commands.');
-        if (global.mobile) {
-            document.getElementById('gameAreaWrapper').removeChild(document.getElementById('chatbox'));
+        var chatbox = document.getElementById('chatbox');
+        if (global.mobile && chatbox) {
+            chatbox.remove();
         }
         c.focus();
         global.game.width = gameSizes.width;
@@ -191,7 +223,7 @@ function setupSocket(socket) {
     });
 
     socket.on('playerDied', (data) => {
-        const player = isUnnamedCell(data.playerEatenName) ? 'An unnamed cell' : data.playerEatenName;
+        const player = isUnnamedCell(data.name) ? 'An unnamed cell' : data.name;
         //const killer = isUnnamedCell(data.playerWhoAtePlayerName) ? 'An unnamed cell' : data.playerWhoAtePlayerName;
 
         //window.chat.addSystemLine('{GAME} - <b>' + (player) + '</b> was eaten by <b>' + (killer) + '</b>');
@@ -237,43 +269,18 @@ function setupSocket(socket) {
     });
 
     // Handle movement.
-    socket.on('serverTellPlayerMove', function (playerData, userData, foodsList, massList, virusList) {
-        if (global.playerType == 'player') {
-            player.x = playerData.x;
-            player.y = playerData.y;
-            player.hue = playerData.hue;
-            player.massTotal = playerData.massTotal;
-            player.cells = playerData.cells;
-        }
-        users = userData;
-        foods = foodsList;
-        viruses = virusList;
-        fireFood = massList;
+    socket.on('serverTellPlayerMove', function (playerData, users, foodChanges, massFood, viruses, time) {
+        snapshots.add({ time, player: playerData, users, massFood, viruses }, foodChanges, performance.now());
     });
 
     // Death.
     socket.on('RIP', function () {
-        global.gameStart = false;
-        render.drawErrorMessage('You died!', graph, global.screen);
-        window.setTimeout(() => {
-            document.getElementById('gameAreaWrapper').style.opacity = 0;
-            document.getElementById('startMenuWrapper').style.maxHeight = '1000px';
-            if (global.animLoopHandle) {
-                window.cancelAnimationFrame(global.animLoopHandle);
-                global.animLoopHandle = undefined;
-            }
-        }, 2500);
+        endGame('You died!');
     });
 
     socket.on('kick', function (reason) {
-        global.gameStart = false;
         global.kicked = true;
-        if (reason !== '') {
-            render.drawErrorMessage('You were kicked for: ' + reason, graph, global.screen);
-        }
-        else {
-            render.drawErrorMessage('You were kicked!', graph, global.screen);
-        }
+        endGame(reason !== '' ? 'You were kicked for: ' + reason : 'You were kicked!');
         socket.close();
     });
 }
@@ -312,16 +319,26 @@ function gameLoop() {
         graph.fillStyle = global.backgroundColor;
         graph.fillRect(0, 0, global.screen.width, global.screen.height);
 
+        const view = snapshots.get(performance.now()) || { users: [], massFood: [], viruses: [], food: new Map() };
+        const users = view.users;
+        if (view.player && global.playerType == 'player') {
+            player.x = view.player.x;
+            player.y = view.player.y;
+            player.hue = view.player.hue;
+            player.massTotal = view.player.massTotal;
+            player.cells = view.player.cells;
+        }
+
         render.drawGrid(global, player, global.screen, graph);
-        foods.forEach(food => {
+        view.food.forEach(food => {
             let position = getPosition(food, player, global.screen);
-            render.drawFood(position, food, graph);
+            render.drawFood(position, food, global.foodSides, graph);
         });
-        fireFood.forEach(fireFood => {
+        view.massFood.forEach(fireFood => {
             let position = getPosition(fireFood, player, global.screen);
             render.drawFireFood(position, fireFood, playerConfig, graph);
         });
-        viruses.forEach(virus => {
+        view.viruses.forEach(virus => {
             let position = getPosition(virus, player, global.screen);
             render.drawVirus(position, virus, graph);
         });

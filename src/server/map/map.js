@@ -7,6 +7,57 @@ exports.virusUtils = require('./virus');
 exports.massFoodUtils = require('./massFood');
 exports.playerUtils = require('./player');
 
+// The game screen is drawn slightly in the past, so send a little more than what fits on it.
+const VIEW_MARGIN = 100;
+
+const round = (value) => Math.round(value * 100) / 100;
+
+// The parts of a player that clients need to know
+exports.extractPlayer = (player) => ({
+    x: round(player.x),
+    y: round(player.y),
+    cells: player.cells.map(cell => ({
+        id: cell.id,
+        x: round(cell.x),
+        y: round(cell.y),
+        mass: round(cell.mass),
+        radius: round(cell.radius)
+    })),
+    massTotal: Math.round(player.massTotal),
+    hue: player.hue,
+    id: player.id,
+    name: player.name
+});
+
+exports.extractMassFood = (massFood) => ({
+    id: massFood.uid,
+    x: round(massFood.x),
+    y: round(massFood.y),
+    radius: round(massFood.radius),
+    hue: massFood.hue
+});
+
+// Food never moves, so it is only sent when it appears or disappears.
+// `knownFood` is the set of ids the client already has. It is updated to match `visibleFood`.
+exports.getFoodChanges = (visibleFood, knownFood) => {
+    const added = [], removed = [];
+    const visibleIds = new Set();
+    for (let food of visibleFood) {
+        visibleIds.add(food.id);
+        if (!knownFood.has(food.id)) {
+            knownFood.add(food.id);
+            added.push({ id: food.id, x: food.x, y: food.y, radius: food.radius, hue: food.hue });
+        }
+    }
+    for (let id of knownFood) {
+        if (!visibleIds.has(id)) {
+            knownFood.delete(id);
+            removed.push(id);
+        }
+    }
+    return { added, removed };
+};
+
 exports.Map = class {
     constructor(config) {
         this.food = new exports.foodUtils.FoodManager(config.foodMass, config.foodUniformDisposition);
@@ -38,33 +89,27 @@ exports.Map = class {
 
     enumerateWhatPlayersSee(callback) {
         for (let currentPlayer of this.players.data) {
-            var visibleFood = this.food.data.filter(entity => isVisibleEntity(entity, currentPlayer, false));
-            var visibleViruses = this.viruses.data.filter(entity => isVisibleEntity(entity, currentPlayer));
-            var visibleMass = this.massFood.data.filter(entity => isVisibleEntity(entity, currentPlayer));
-
-            const extractData = (player) => {
-                return {
-                    x: player.x,
-                    y: player.y,
-                    cells: player.cells,
-                    massTotal: Math.round(player.massTotal),
-                    hue: player.hue,
-                    id: player.id,
-                    name: player.name
-                };
-            }
+            const view = {
+                x: currentPlayer.x,
+                y: currentPlayer.y,
+                screenWidth: currentPlayer.screenWidth + VIEW_MARGIN * 2,
+                screenHeight: currentPlayer.screenHeight + VIEW_MARGIN * 2
+            };
+            var visibleFood = this.food.data.filter(entity => isVisibleEntity(entity, view, false));
+            var visibleViruses = this.viruses.data.filter(entity => isVisibleEntity(entity, view));
+            var visibleMass = this.massFood.data.filter(entity => isVisibleEntity(entity, view)).map(exports.extractMassFood);
 
             var visiblePlayers = [];
             for (let player of this.players.data) {
                 for (let cell of player.cells) {
-                    if (isVisibleEntity(cell, currentPlayer)) {
-                        visiblePlayers.push(extractData(player));
+                    if (isVisibleEntity(cell, view)) {
+                        visiblePlayers.push(exports.extractPlayer(player));
                         break;
                     }
                 }
             }
 
-            callback(extractData(currentPlayer), visiblePlayers, visibleFood, visibleMass, visibleViruses);
+            callback(exports.extractPlayer(currentPlayer), visiblePlayers, exports.getFoodChanges(visibleFood, currentPlayer.knownFood), visibleMass, visibleViruses);
         }
     }
 }

@@ -45,8 +45,8 @@ class ChatClient {
             self.toggleContinuity();
         });
 
-        this.registerCommand('roundfood', 'Toggle food drawing.', function (args) {
-            self.toggleRoundFood(args);
+        this.registerCommand('roundfood', 'Toggle food drawing.', function () {
+            self.toggleRoundFood();
         });
 
         this.registerCommand('help', 'Information about the chat commands.', function () {
@@ -72,7 +72,8 @@ class ChatClient {
 
         // Colours the chat input correctly.
         newline.className = (me) ? 'me' : 'friend';
-        newline.innerHTML = '<b>' + ((name.length < 1) ? 'An unnamed cell' : name) + '</b>: ' + message;
+        newline.innerHTML = '<b>' + ((name.length < 1) ? 'An unnamed cell' : name) + '</b>: ';
+        newline.appendChild(document.createTextNode(message));
 
         this.appendMessage(newline);
     }
@@ -161,61 +162,61 @@ class ChatClient {
         this.socket.emit('pingcheck');
     }
 
-    toggleDarkMode() {
-        var LIGHT = '#f2fbff',
-            DARK = '#181818';
-        var LINELIGHT = '#000000',
-            LINEDARK = '#ffffff';
+    // Keeps the settings menu in step when a setting is changed by a chat command.
+    syncCheckbox(id, enabled) {
+        document.getElementById(id).checked = enabled;
+    }
 
-        if (global.backgroundColor === LIGHT) {
-            global.backgroundColor = DARK;
-            global.lineColor = LINEDARK;
-            this.addSystemLine('Dark mode enabled.');
-        } else {
-            global.backgroundColor = LIGHT;
-            global.lineColor = LINELIGHT;
-            this.addSystemLine('Dark mode disabled.');
-        }
+    setDarkMode(enabled) {
+        global.backgroundColor = enabled ? '#181818' : '#f2fbff';
+        global.lineColor = enabled ? '#ffffff' : '#000000';
+        global.darkMode = enabled;
+        this.syncCheckbox('darkMode', enabled);
+        this.addSystemLine(enabled ? 'Dark mode enabled.' : 'Dark mode disabled.');
+    }
+
+    toggleDarkMode() {
+        this.setDarkMode(!global.darkMode);
+    }
+
+    setBorder(enabled) {
+        global.borderDraw = enabled;
+        this.syncCheckbox('visBord', enabled);
+        this.addSystemLine(enabled ? 'Showing border.' : 'Hiding border.');
     }
 
     toggleBorder() {
-        if (!global.borderDraw) {
-            global.borderDraw = true;
-            this.addSystemLine('Showing border.');
-        } else {
-            global.borderDraw = false;
-            this.addSystemLine('Hiding border.');
-        }
+        this.setBorder(!global.borderDraw);
+    }
+
+    setMass(enabled) {
+        global.toggleMassState = enabled ? 1 : 0;
+        this.syncCheckbox('showMass', enabled);
+        this.addSystemLine(enabled ? 'Viewing mass enabled.' : 'Viewing mass disabled.');
     }
 
     toggleMass() {
-        if (global.toggleMassState === 0) {
-            global.toggleMassState = 1;
-            this.addSystemLine('Viewing mass enabled.');
-        } else {
-            global.toggleMassState = 0;
-            this.addSystemLine('Viewing mass disabled.');
-        }
+        this.setMass(global.toggleMassState === 0);
+    }
+
+    setContinuity(enabled) {
+        global.continuity = enabled;
+        this.syncCheckbox('continuity', enabled);
+        this.addSystemLine(enabled ? 'Continuity enabled.' : 'Continuity disabled.');
     }
 
     toggleContinuity() {
-        if (!global.continuity) {
-            global.continuity = true;
-            this.addSystemLine('Continuity enabled.');
-        } else {
-            global.continuity = false;
-            this.addSystemLine('Continuity disabled.');
-        }
+        this.setContinuity(!global.continuity);
     }
 
-    toggleRoundFood(args) {
-        if (args || global.foodSides < 10) {
-            global.foodSides = (args && !isNaN(args[0]) && +args[0] >= 3) ? +args[0] : 10;
-            this.addSystemLine('Food is now rounded!');
-        } else {
-            global.foodSides = 5;
-            this.addSystemLine('Food is no longer rounded!');
-        }
+    setRoundFood(enabled) {
+        global.foodSides = enabled ? 10 : 5;
+        this.syncCheckbox('roundFood', enabled);
+        this.addSystemLine(enabled ? 'Food is now rounded!' : 'Food is no longer rounded!');
+    }
+
+    toggleRoundFood() {
+        this.setRoundFood(global.foodSides < 10);
     }
 }
 

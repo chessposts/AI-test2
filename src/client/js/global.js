@@ -26,6 +26,7 @@ module.exports = {
     continuity: false,
     startPingTime: 0,
     toggleMassState: 0,
+    foodSides: 10, // 10 or more is drawn as a circle
     backgroundColor: '#f2fbff',
     lineColor: '#000000',
 };

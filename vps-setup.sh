@@ -1,6 +1,9 @@
 #!/bin/bash
 # VPS Deployment Script for AI-test2 Game (Port 3001)
 # Run this script on your VPS at 134.199.144.249
+#
+# Admin login stays turned off unless you choose a password when running it:
+#   sudo ADMIN_PASS='your password' ./vps-setup.sh
 
 set -e  # Exit on error
 
@@ -50,52 +53,6 @@ fi
 echo "Installing dependencies..."
 npm install
 
-# Create custom config for port 3001
-echo "Configuring port 3001..."
-cat > config-vps.js << 'EOF'
-module.exports = {
-    host: "0.0.0.0",
-    port: 3001,
-    logpath: "logger.php",
-    foodMass: 1,
-    fireFood: 20,
-    limitSplit: 16,
-    defaultPlayerMass: 10,
-	virus: {
-        fill: "#33ff33",
-        stroke: "#19D119",
-        strokeWidth: 20,
-        defaultMass: {
-            from: 100,
-            to: 150
-        },
-        splitMass: 180,
-        uniformDisposition: false,
-	},
-    gameWidth: 5000,
-    gameHeight: 5000,
-    adminPass: "DEFAULT",
-    gameMass: 20000,
-    maxFood: 1000,
-    maxVirus: 50,
-    slowBase: 4.5,
-    logChat: 0,
-    networkUpdateFactor: 40,
-    maxHeartbeatInterval: 5000,
-    foodUniformDisposition: true,
-    newPlayerInitialPosition: "farthest",
-    massLossRate: 1,
-    minMassLoss: 50,
-    sqlinfo: {
-      fileName: "db-3001.sqlite3",
-    }
-};
-EOF
-
-# Modify server.js to use the new config
-echo "Updating server configuration..."
-sed -i "s/require('..\/..\/config')/require('..\/..\/config-vps')/" bin/server/server.js
-
 # Stop existing PM2 process if running
 pm2 delete game-3001 2>/dev/null || true
 
@@ -103,9 +60,9 @@ pm2 delete game-3001 2>/dev/null || true
 echo "Building the project..."
 npm run build
 
-# Start with PM2
+# Start with PM2. It runs the server directly, so it can restart the game if it ever crashes.
 echo "Starting server with PM2..."
-pm2 start npm --name "game-3001" -- start
+PORT="$PORT" ADMIN_PASS="${ADMIN_PASS:-}" pm2 start bin/server/server.js --name "game-3001"
 
 # Save PM2 configuration
 pm2 save
