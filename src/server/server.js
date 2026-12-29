@@ -5,6 +5,7 @@ const express = require('express');
 const app = express();
 const http = require('http').Server(app);
 const io = require('socket.io')(http);
+const { performance } = require('perf_hooks'); // Not a global before Node 16
 const SAT = require('sat');
 
 const gameLogic = require('./game-logic');
