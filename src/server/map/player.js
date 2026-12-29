@@ -11,6 +11,10 @@ const MIN_DISTANCE = 50;
 const PUSHING_AWAY_SPEED = 1.1;
 const MERGE_TIMER = 15;
 
+const MIN_ZOOM = 0.45;
+const ZOOM_START_RADIUS = 40; // Zooming out starts once a player is about this big
+const ZOOM_SPEED = 0.03; // Share of the remaining change made each tick
+
 let nextCellId = 1;
 
 class Cell {
@@ -104,6 +108,7 @@ exports.Player = class {
     init(position, defaultPlayerMass) {
         this.cells = [new Cell(position.x, position.y, defaultPlayerMass, MIN_SPEED)];
         this.massTotal = defaultPlayerMass;
+        this.zoom = this.getZoomGoal();
         this.knownFood = new Set(); // Food that the client has been told about
         this.x = position.x;
         this.y = position.y;
@@ -118,6 +123,17 @@ exports.Player = class {
         this.screenWidth = playerData.screenWidth;
         this.screenHeight = playerData.screenHeight;
         this.setLastHeartbeat();
+    }
+
+    // 1 is normal size, smaller means zoomed out
+    getZoomGoal() {
+        const zoom = Math.pow(ZOOM_START_RADIUS / util.massToRadius(Math.max(this.massTotal, 0)), 0.4);
+        return Math.min(1, Math.max(MIN_ZOOM, zoom));
+    }
+
+    // Moves smoothly to the right zoom, so that eating something big does not make the view jump.
+    updateZoom() {
+        this.zoom += (this.getZoomGoal() - this.zoom) * ZOOM_SPEED;
     }
 
     setLastHeartbeat() {

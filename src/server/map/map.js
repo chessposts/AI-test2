@@ -6,6 +6,7 @@ exports.foodUtils = require('./food');
 exports.virusUtils = require('./virus');
 exports.massFoodUtils = require('./massFood');
 exports.playerUtils = require('./player');
+exports.botUtils = require('./bot');
 
 // The game screen is drawn slightly in the past, so send a little more than what fits on it.
 const VIEW_MARGIN = 100;
@@ -89,11 +90,13 @@ exports.Map = class {
 
     enumerateWhatPlayersSee(callback) {
         for (let currentPlayer of this.players.data) {
+            if (currentPlayer.isBot) continue;
+
             const view = {
                 x: currentPlayer.x,
                 y: currentPlayer.y,
-                screenWidth: currentPlayer.screenWidth + VIEW_MARGIN * 2,
-                screenHeight: currentPlayer.screenHeight + VIEW_MARGIN * 2
+                screenWidth: currentPlayer.screenWidth / currentPlayer.zoom + VIEW_MARGIN * 2,
+                screenHeight: currentPlayer.screenHeight / currentPlayer.zoom + VIEW_MARGIN * 2
             };
             var visibleFood = this.food.data.filter(entity => isVisibleEntity(entity, view, false));
             var visibleViruses = this.viruses.data.filter(entity => isVisibleEntity(entity, view));
@@ -109,7 +112,8 @@ exports.Map = class {
                 }
             }
 
-            callback(exports.extractPlayer(currentPlayer), visiblePlayers, exports.getFoodChanges(visibleFood, currentPlayer.knownFood), visibleMass, visibleViruses);
+            const playerData = Object.assign(exports.extractPlayer(currentPlayer), { zoom: Math.round(currentPlayer.zoom * 10000) / 10000 });
+            callback(playerData, visiblePlayers, exports.getFoodChanges(visibleFood, currentPlayer.knownFood), visibleMass, visibleViruses);
         }
     }
 }

@@ -65,6 +65,26 @@ div {
     font-size: 16.1px;
 }
 
+#score {
+    position: absolute;
+    padding: 10px;
+    background: rgba(0, 0, 0, 0.4);
+    color: #FFF;
+    font-size: 25px;
+    font-weight: bold;
+    top: 10px;
+    left: 10px;
+    pointer-events: none;
+}
+
+#score .current {
+    font-size: 25px;
+}
+
+#score div, #score .best {
+    font-size: 16.1px;
+}
+
 .chatbox {
     position: absolute;
     width: 300px;

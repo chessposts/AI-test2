@@ -23,6 +23,10 @@ module.exports = {
     adminPass: process.env.ADMIN_PASS || "",
     maxLoginAttempts: 5,
     loginBlockMinutes: 10,
+    // Bots fill the game up to this many players. Set to 0 for no bots.
+    minPlayers: 10,
+    // Every bot gets its own size limit up to this mass. Most are small, so that new players stand a chance.
+    botMaxMass: 400,
     // Largest area (in pixels) a player can ask to see.
     maxScreenWidth: 3440,
     maxScreenHeight: 1440,

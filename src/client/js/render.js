@@ -126,18 +126,23 @@ const drawCells = (cells, playerConfig, toggleMassState, borders, graph) => {
     }
 };
 
+const GRID_SIZE = 50;
+
 const drawGrid = (global, player, screen, graph) => {
     graph.lineWidth = 1;
     graph.strokeStyle = global.lineColor;
     graph.globalAlpha = 0.15;
     graph.beginPath();
 
-    for (let x = -player.x; x < screen.width; x += screen.height / 18) {
+    // The first line on the screen. Lines are fixed to the map, so they stay in place when zooming.
+    const firstLine = (center, size) => (((size / 2 - center) % GRID_SIZE) + GRID_SIZE) % GRID_SIZE;
+
+    for (let x = firstLine(player.x, screen.width); x < screen.width; x += GRID_SIZE) {
         graph.moveTo(x, 0);
         graph.lineTo(x, screen.height);
     }
 
-    for (let y = -player.y; y < screen.height; y += screen.height / 18) {
+    for (let y = firstLine(player.y, screen.height); y < screen.height; y += GRID_SIZE) {
         graph.moveTo(0, y);
         graph.lineTo(screen.width, y);
     }
