@@ -1,12 +1,13 @@
 "use strict";
 
 const util = require('../lib/util');
-const { v4: uuidv4 } = require('uuid');
 const {getPosition} = require("../lib/entityUtils");
+
+let nextFoodId = 1;
 
 class Food {
     constructor(position, radius) {
-        this.id = uuidv4();
+        this.id = nextFoodId++;
         this.x = position.x;
         this.y = position.y;
         this.radius = radius;

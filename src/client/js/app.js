@@ -3,6 +3,7 @@ var render = require('./render');
 var ChatClient = require('./chat-client');
 var Canvas = require('./canvas');
 var global = require('./global');
+var Snapshots = require('./snapshots');
 
 var playerNameInput = document.getElementById('playerNameInput');
 var socket;
@@ -122,10 +123,7 @@ var player = {
 };
 global.player = player;
 
-var foods = [];
-var viruses = [];
-var fireFood = [];
-var users = [];
+var snapshots = new Snapshots();
 var leaderboard = [];
 var target = { x: player.x, y: player.y };
 global.target = target;
@@ -202,6 +200,7 @@ function setupSocket(socket) {
 
     // Handle connection.
     socket.on('welcome', function (playerSettings, gameSizes) {
+        snapshots.reset();
         player = playerSettings;
         player.name = global.playerName;
         player.screenWidth = global.screen.width;
@@ -270,18 +269,8 @@ function setupSocket(socket) {
     });
 
     // Handle movement.
-    socket.on('serverTellPlayerMove', function (playerData, userData, foodsList, massList, virusList) {
-        if (global.playerType == 'player') {
-            player.x = playerData.x;
-            player.y = playerData.y;
-            player.hue = playerData.hue;
-            player.massTotal = playerData.massTotal;
-            player.cells = playerData.cells;
-        }
-        users = userData;
-        foods = foodsList;
-        viruses = virusList;
-        fireFood = massList;
+    socket.on('serverTellPlayerMove', function (playerData, users, foodChanges, massFood, viruses, time) {
+        snapshots.add({ time, player: playerData, users, massFood, viruses }, foodChanges, performance.now());
     });
 
     // Death.
@@ -330,16 +319,26 @@ function gameLoop() {
         graph.fillStyle = global.backgroundColor;
         graph.fillRect(0, 0, global.screen.width, global.screen.height);
 
+        const view = snapshots.get(performance.now()) || { users: [], massFood: [], viruses: [], food: new Map() };
+        const users = view.users;
+        if (view.player && global.playerType == 'player') {
+            player.x = view.player.x;
+            player.y = view.player.y;
+            player.hue = view.player.hue;
+            player.massTotal = view.player.massTotal;
+            player.cells = view.player.cells;
+        }
+
         render.drawGrid(global, player, global.screen, graph);
-        foods.forEach(food => {
+        view.food.forEach(food => {
             let position = getPosition(food, player, global.screen);
             render.drawFood(position, food, global.foodSides, graph);
         });
-        fireFood.forEach(fireFood => {
+        view.massFood.forEach(fireFood => {
             let position = getPosition(fireFood, player, global.screen);
             render.drawFireFood(position, fireFood, playerConfig, graph);
         });
-        viruses.forEach(virus => {
+        view.viruses.forEach(virus => {
             let position = getPosition(virus, player, global.screen);
             render.drawVirus(position, virus, graph);
         });

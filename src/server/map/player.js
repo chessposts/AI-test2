@@ -11,8 +11,11 @@ const MIN_DISTANCE = 50;
 const PUSHING_AWAY_SPEED = 1.1;
 const MERGE_TIMER = 15;
 
+let nextCellId = 1;
+
 class Cell {
     constructor(x, y, mass, speed) {
+        this.id = nextCellId++; // Lets clients follow a cell from one update to the next
         this.x = x;
         this.y = y;
         this.mass = mass;
@@ -101,6 +104,7 @@ exports.Player = class {
     init(position, defaultPlayerMass) {
         this.cells = [new Cell(position.x, position.y, defaultPlayerMass, MIN_SPEED)];
         this.massTotal = defaultPlayerMass;
+        this.knownFood = new Set(); // Food that the client has been told about
         this.x = position.x;
         this.y = position.y;
         this.target = {

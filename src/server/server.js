@@ -21,6 +21,7 @@ let map = new mapUtils.Map(config);
 
 let sockets = {};
 let spectators = [];
+const spectatorFood = {}; // Which food each spectator already knows about
 const INIT_MASS_LOG = util.mathLog(config.defaultPlayerMass, config.slowBase);
 
 let leaderboard = [];
@@ -91,7 +92,7 @@ const addPlayer = (socket) => {
 
     socket.on('respawn', () => {
         map.players.removePlayerByID(currentPlayer.id);
-        socket.emit('welcome', currentPlayer, {
+        socket.emit('welcome', mapUtils.extractPlayer(currentPlayer), {
             width: config.gameWidth,
             height: config.gameHeight
         });
@@ -205,11 +206,13 @@ const addSpectator = (socket) => {
         if (spectators.includes(socket.id)) return;
         sockets[socket.id] = socket;
         spectators.push(socket.id);
+        spectatorFood[socket.id] = new Set();
         io.emit('playerJoin', { name: '' });
     });
 
     socket.on('disconnect', () => {
         spectators = spectators.filter(id => id !== socket.id);
+        delete spectatorFood[socket.id];
         delete sockets[socket.id];
     });
 
@@ -320,8 +323,8 @@ const gameloop = () => {
 
 const sendUpdates = () => {
     spectators.forEach(updateSpectator);
-    map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses) {
-        sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, visibleFood, visibleMass, visibleViruses);
+    map.enumerateWhatPlayersSee(function (playerData, visiblePlayers, foodChanges, visibleMass, visibleViruses) {
+        sockets[playerData.id].emit('serverTellPlayerMove', playerData, visiblePlayers, foodChanges, visibleMass, visibleViruses, gameTime);
         if (leaderboardChanged) {
             sendLeaderboard(sockets[playerData.id]);
         }
@@ -346,13 +349,33 @@ const updateSpectator = (socketID) => {
         id: socketID,
         name: ''
     };
-    sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data, map.food.data, map.massFood.data, map.viruses.data);
+    sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data.map(mapUtils.extractPlayer),
+        mapUtils.getFoodChanges(map.food.data, spectatorFood[socketID]), map.massFood.data.map(mapUtils.extractMassFood), map.viruses.data, gameTime);
     if (leaderboardChanged) {
         sendLeaderboard(sockets[socketID]);
     }
 }
 
-setInterval(tickGame, 1000 / 60);
+// Runs as many ticks as the elapsed time calls for, so the game speed does not depend on timer accuracy.
+// `gameTime` is sent with every update: it tells the clients exactly when the positions were valid.
+const TICK_LENGTH = 1000 / 60;
+const MAX_CATCH_UP = 250;
+let gameTime = 0;
+let unprocessedTime = 0;
+let lastRun = performance.now();
+
+const runTicks = () => {
+    const now = performance.now();
+    unprocessedTime += Math.min(now - lastRun, MAX_CATCH_UP);
+    lastRun = now;
+    while (unprocessedTime >= TICK_LENGTH) {
+        tickGame();
+        gameTime += TICK_LENGTH;
+        unprocessedTime -= TICK_LENGTH;
+    }
+};
+
+setInterval(runTicks, TICK_LENGTH);
 setInterval(gameloop, 1000);
 setInterval(sendUpdates, 1000 / config.networkUpdateFactor);
 
