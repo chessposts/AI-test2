@@ -78,6 +78,7 @@ const addPlayer = (socket) => {
             });
             map.players.pushNew(currentPlayer);
             io.emit('playerJoin', { name: currentPlayer.name });
+            sendLeaderboard(socket);
             console.log('Total players: ' + map.players.data.length);
         }
 
@@ -162,7 +163,7 @@ const addPlayer = (socket) => {
         }
 
         const [name, ...reasonWords] = validate.commandArgs(data);
-        const player = map.players.data.find(player => player.name === name && !player.admin);
+        const player = map.players.data.find(player => player.name === name && !player.admin && !player.isBot);
         if (!player) {
             socket.emit('serverMSG', 'Could not locate user or user is an admin.');
             return;
@@ -209,6 +210,7 @@ const addSpectator = (socket) => {
         spectators.push(socket.id);
         spectatorFood[socket.id] = new Set();
         io.emit('playerJoin', { name: '' });
+        sendLeaderboard(socket);
     });
 
     socket.on('disconnect', () => {
@@ -224,13 +226,16 @@ const addSpectator = (socket) => {
 }
 
 const tickPlayer = (currentPlayer) => {
-    if (currentPlayer.lastHeartbeat < new Date().getTime() - config.maxHeartbeatInterval) {
+    if (currentPlayer.isBot) {
+        currentPlayer.think(map, config.gameWidth, config.gameHeight);
+    } else if (currentPlayer.lastHeartbeat < new Date().getTime() - config.maxHeartbeatInterval) {
         sockets[currentPlayer.id].emit('kick', 'Last heartbeat received over ' + config.maxHeartbeatInterval + ' ago.');
         sockets[currentPlayer.id].disconnect();
         return;
     }
 
     currentPlayer.move(config.slowBase, config.gameWidth, config.gameHeight, INIT_MASS_LOG);
+    currentPlayer.updateZoom();
 
     const isEntityInsideCircle = (point, circle) => {
         return SAT.pointInCircle(new Vector(point.x, point.y), circle);
@@ -288,8 +293,10 @@ const tickGame = () => {
         const playerDied = map.players.removeCell(gotEaten.playerIndex, gotEaten.cellIndex);
         if (playerDied) {
             let playerGotEaten = map.players.data[gotEaten.playerIndex];
-            io.emit('playerDied', { name: playerGotEaten.name });
-            sockets[playerGotEaten.id].emit('RIP');
+            if (!playerGotEaten.isBot) {
+                io.emit('playerDied', { name: playerGotEaten.name });
+                sockets[playerGotEaten.id].emit('RIP');
+            }
             map.players.removePlayerByIndex(gotEaten.playerIndex);
         }
     });
@@ -313,7 +320,28 @@ const calculateLeaderboard = () => {
     }
 }
 
+const isAnyoneConnected = () => Object.keys(sockets).length > 0;
+
+// Keeps the game filled up with bots, but only while somebody is there to see them.
+const balanceBots = () => {
+    if (!isAnyoneConnected()) {
+        map.players.data = map.players.data.filter(player => !player.isBot);
+        return;
+    }
+    // When there are too many players the bots are not removed, they just stop coming back once eaten.
+    while (map.players.data.length < config.minPlayers) {
+        const bot = new mapUtils.botUtils.Bot(mapUtils.botUtils.pickName(map.players.data), config.botMaxMass);
+        bot.init(generateSpawnpoint(), config.defaultPlayerMass);
+        map.players.pushNew(bot);
+    }
+    for (let player of map.players.data) {
+        if (player.isBot) player.shrinkToLimit(config.defaultPlayerMass);
+    }
+};
+
 const gameloop = () => {
+    balanceBots();
+
     if (map.players.data.length > 0) {
         calculateLeaderboard();
         map.players.shrinkCells(config.massLossRate, config.defaultPlayerMass, config.minMassLoss);

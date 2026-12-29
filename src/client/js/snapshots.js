@@ -27,6 +27,7 @@ const blendList = (from, to, amount, blend) => {
 
 const blendPlayer = (from, to, amount) => {
     const result = blendEntity(from, to, amount);
+    if (from.zoom !== undefined) result.zoom = lerp(from.zoom, to.zoom, amount);
     result.cells = blendList(from.cells, to.cells, amount, blendEntity);
     return result;
 };

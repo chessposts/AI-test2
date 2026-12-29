@@ -4,6 +4,7 @@ var ChatClient = require('./chat-client');
 var Canvas = require('./canvas');
 var global = require('./global');
 var Snapshots = require('./snapshots');
+var Score = require('./score');
 
 var playerNameInput = document.getElementById('playerNameInput');
 var socket;
@@ -124,6 +125,8 @@ var player = {
 global.player = player;
 
 var snapshots = new Snapshots();
+var scoreBox = document.getElementById('score');
+var score = new Score(scoreBox, { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) });
 var leaderboard = [];
 var target = { x: player.x, y: player.y };
 global.target = target;
@@ -201,6 +204,8 @@ function setupSocket(socket) {
     // Handle connection.
     socket.on('welcome', function (playerSettings, gameSizes) {
         snapshots.reset();
+        score.start();
+        scoreBox.style.display = global.playerType == 'player' ? 'block' : 'none';
         player = playerSettings;
         player.name = global.playerName;
         player.screenWidth = global.screen.width;
@@ -270,12 +275,13 @@ function setupSocket(socket) {
 
     // Handle movement.
     socket.on('serverTellPlayerMove', function (playerData, users, foodChanges, massFood, viruses, time) {
+        if (global.playerType == 'player') score.update(playerData.massTotal);
         snapshots.add({ time, player: playerData, users, massFood, viruses }, foodChanges, performance.now());
     });
 
     // Death.
     socket.on('RIP', function () {
-        endGame('You died!');
+        endGame('You died! Score: ' + score.highest);
     });
 
     socket.on('kick', function (reason) {
@@ -329,26 +335,32 @@ function gameLoop() {
             player.cells = view.player.cells;
         }
 
-        render.drawGrid(global, player, global.screen, graph);
+        // Everything is drawn on a larger imaginary screen, which is then shrunk to fit the real one.
+        const zoom = global.playerType == 'player' && view.player ? view.player.zoom : 1;
+        const screen = { width: global.screen.width / zoom, height: global.screen.height / zoom };
+        graph.save();
+        graph.scale(zoom, zoom);
+
+        render.drawGrid(global, player, screen, graph);
         view.food.forEach(food => {
-            let position = getPosition(food, player, global.screen);
+            let position = getPosition(food, player, screen);
             render.drawFood(position, food, global.foodSides, graph);
         });
         view.massFood.forEach(fireFood => {
-            let position = getPosition(fireFood, player, global.screen);
+            let position = getPosition(fireFood, player, screen);
             render.drawFireFood(position, fireFood, playerConfig, graph);
         });
         view.viruses.forEach(virus => {
-            let position = getPosition(virus, player, global.screen);
+            let position = getPosition(virus, player, screen);
             render.drawVirus(position, virus, graph);
         });
 
 
         let borders = { // Position of the borders on the screen
-            left: global.screen.width / 2 - player.x,
-            right: global.screen.width / 2 + global.game.width - player.x,
-            top: global.screen.height / 2 - player.y,
-            bottom: global.screen.height / 2 + global.game.height - player.y
+            left: screen.width / 2 - player.x,
+            right: screen.width / 2 + global.game.width - player.x,
+            top: screen.height / 2 - player.y,
+            bottom: screen.height / 2 + global.game.height - player.y
         }
         if (global.borderDraw) {
             render.drawBorder(borders, graph);
@@ -365,8 +377,8 @@ function gameLoop() {
                     mass: users[i].cells[j].mass,
                     name: users[i].name,
                     radius: users[i].cells[j].radius,
-                    x: users[i].cells[j].x - player.x + global.screen.width / 2,
-                    y: users[i].cells[j].y - player.y + global.screen.height / 2
+                    x: users[i].cells[j].x - player.x + screen.width / 2,
+                    y: users[i].cells[j].y - player.y + screen.height / 2
                 });
             }
         }
@@ -375,7 +387,11 @@ function gameLoop() {
         });
         render.drawCells(cellsToDraw, playerConfig, global.toggleMassState, borders, graph);
 
-        socket.emit('0', window.canvas.target); // playerSendTarget "Heartbeat".
+        graph.restore();
+
+        // The mouse position is in screen pixels, but the server needs map distances.
+        const toMap = value => Math.min(100000, Math.max(-100000, value / zoom));
+        socket.emit('0', { x: toMap(window.canvas.target.x), y: toMap(window.canvas.target.y) }); // playerSendTarget "Heartbeat".
     }
 }
 
