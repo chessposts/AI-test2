@@ -91,6 +91,9 @@ exports.Player = class {
         this.screenWidth = null;
         this.screenHeight = null;
         this.timeToMerge = null;
+        // Empty until `init`, so that messages arriving before the player joins are harmless
+        this.cells = [];
+        this.target = { x: 0, y: 0 };
         this.setLastHeartbeat();
     }
 
@@ -326,6 +329,10 @@ exports.PlayerManager = class {
                 );
             }
         }
+    }
+
+    getAllCells() {
+        return this.data.flatMap(player => player.cells);
     }
 
     getTopPlayers() {

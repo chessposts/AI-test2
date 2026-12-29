@@ -19,7 +19,13 @@ module.exports = {
 	},
     gameWidth: 5000,
     gameHeight: 5000,
-    adminPass: "DEFAULT",
+    // Set the ADMIN_PASS environment variable to enable admin login. Never write the password in this file.
+    adminPass: process.env.ADMIN_PASS || "",
+    maxLoginAttempts: 5,
+    loginBlockMinutes: 10,
+    // Largest area (in pixels) a player can ask to see.
+    maxScreenWidth: 3440,
+    maxScreenHeight: 1440,
     gameMass: 20000,
     maxFood: 1000,
     maxVirus: 50,

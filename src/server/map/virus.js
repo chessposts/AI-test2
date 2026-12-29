@@ -37,7 +37,7 @@ exports.VirusManager = class {
         }
     }
 
-    delete(virusCollision) {
-        this.data.splice(virusCollision, 1);
+    delete(virusIndexes) {
+        this.data = util.removeIndexes(this.data, virusIndexes);
     }
 };
