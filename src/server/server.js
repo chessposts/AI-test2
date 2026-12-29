@@ -268,10 +268,14 @@ const tickPlayer = (currentPlayer) => {
 
         if (eatenVirusIndexes.length > 0) {
             cellsToSplit.push(cellIndex);
-            map.viruses.delete(eatenVirusIndexes)
         }
 
-        let massGained = eatenMassIndexes.reduce((acc, index) => acc + map.massFood.data[index].mass, 0);
+        // Being hit by a virus that somebody shot is an attack, so only the ones that lie still give a reward.
+        const rewardedViruses = eatenVirusIndexes.filter(index => !map.viruses.data[index].isFlying());
+        map.viruses.delete(eatenVirusIndexes);
+
+        let massGained = rewardedViruses.length * config.virus.reward;
+        massGained += eatenMassIndexes.reduce((acc, index) => acc + map.massFood.data[index].mass, 0);
 
         map.food.delete(eatenFoodIndexes);
         map.massFood.remove(eatenMassIndexes);
@@ -284,6 +288,8 @@ const tickPlayer = (currentPlayer) => {
 const tickGame = () => {
     [...map.players.data].forEach(tickPlayer); // A copy, because players can be removed during the loop
     map.massFood.move(config.gameWidth, config.gameHeight);
+    map.viruses.move(config.gameWidth, config.gameHeight);
+    map.massFood.remove(map.viruses.feed(map.massFood.data));
 
     map.players.handleCollisions(function (gotEaten, eater) {
         const cellGotEaten = map.players.getCell(gotEaten.playerIndex, gotEaten.cellIndex);
@@ -311,7 +317,7 @@ const calculateLeaderboard = () => {
         leaderboardChanged = true;
     } else {
         for (let i = 0; i < leaderboard.length; i++) {
-            if (leaderboard[i].id !== topPlayers[i].id) {
+            if (leaderboard[i].id !== topPlayers[i].id || leaderboard[i].score !== topPlayers[i].score) {
                 leaderboard = topPlayers;
                 leaderboardChanged = true;
                 break;
@@ -379,7 +385,7 @@ const updateSpectator = (socketID) => {
         name: ''
     };
     sockets[socketID].emit('serverTellPlayerMove', playerData, map.players.data.map(mapUtils.extractPlayer),
-        mapUtils.getFoodChanges(map.food.data, spectatorFood[socketID]), map.massFood.data.map(mapUtils.extractMassFood), map.viruses.data, gameTime);
+        mapUtils.getFoodChanges(map.food.data, spectatorFood[socketID]), map.massFood.data.map(mapUtils.extractMassFood), map.viruses.data.map(mapUtils.extractVirus), gameTime);
     if (leaderboardChanged) {
         sendLeaderboard(sockets[socketID]);
     }

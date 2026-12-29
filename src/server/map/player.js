@@ -5,7 +5,8 @@ const sat = require('sat');
 const gameLogic = require('../game-logic');
 
 const MIN_SPEED = 6.25;
-const SPLIT_CELL_SPEED = 20;
+const SPLIT_CELL_SPEED = 28; // When the player splits. Flies about 750 before slowing down to normal
+const VIRUS_SPLIT_CELL_SPEED = 20;
 const SPEED_DECREMENT = 0.5;
 const MIN_DISTANCE = 50;
 const PUSHING_AWAY_SPEED = 1.1;
@@ -18,13 +19,15 @@ const ZOOM_SPEED = 0.03; // Share of the remaining change made each tick
 let nextCellId = 1;
 
 class Cell {
-    constructor(x, y, mass, speed) {
+    // `launchDirection` is a unit vector: the cell flies that way until it has slowed down to normal speed.
+    constructor(x, y, mass, speed, launchDirection = null) {
         this.id = nextCellId++; // Lets clients follow a cell from one update to the next
         this.x = x;
         this.y = y;
         this.mass = mass;
         this.radius = util.massToRadius(mass);
         this.speed = speed;
+        this.launchDirection = launchDirection;
     }
 
     setMass(mass) {
@@ -45,6 +48,14 @@ class Cell {
     }
 
     move(playerX, playerY, playerTarget, slowBase, initMassLog) {
+        if (this.launchDirection) {
+            this.x += this.launchDirection.x * this.speed;
+            this.y += this.launchDirection.y * this.speed;
+            this.speed = Math.max(MIN_SPEED, this.speed - SPEED_DECREMENT);
+            if (this.speed === MIN_SPEED) this.launchDirection = null;
+            return;
+        }
+
         var target = {
             x: playerX - this.x + playerTarget.x,
             y: playerY - this.y + playerTarget.y
@@ -60,7 +71,7 @@ class Cell {
         var deltaX = this.speed * Math.cos(deg) / slowDown;
 
         if (this.speed > MIN_SPEED) {
-            this.speed -= SPEED_DECREMENT;
+            this.speed = Math.max(MIN_SPEED, this.speed - SPEED_DECREMENT);
         }
         if (dist < (MIN_DISTANCE + this.radius)) {
             deltaY *= dist / (MIN_DISTANCE + this.radius);
@@ -168,7 +179,7 @@ exports.Player = class {
     // Splits a cell into multiple cells with identical mass
     // Creates n-1 new cells, and lowers the mass of the original cell
     // If the resulting cells would be smaller than defaultPlayerMass, creates fewer and bigger cells.
-    splitCell(cellIndex, maxRequestedPieces, defaultPlayerMass) {
+    splitCell(cellIndex, maxRequestedPieces, defaultPlayerMass, speed, launchDirection) {
         let cellToSplit = this.cells[cellIndex];
         let maxAllowedPieces = Math.floor(cellToSplit.mass / defaultPlayerMass); // If we split the cell ino more pieces, they will be too small.
         let piecesToCreate = Math.min(maxAllowedPieces, maxRequestedPieces);
@@ -177,7 +188,7 @@ exports.Player = class {
         }
         let newCellsMass = cellToSplit.mass / piecesToCreate;
         for (let i = 0; i < piecesToCreate - 1; i++) {
-            this.cells.push(new Cell(cellToSplit.x, cellToSplit.y, newCellsMass, SPLIT_CELL_SPEED));
+            this.cells.push(new Cell(cellToSplit.x, cellToSplit.y, newCellsMass, speed, launchDirection));
         }
         cellToSplit.setMass(newCellsMass)
         this.setLastSplit();
@@ -187,8 +198,15 @@ exports.Player = class {
     // The player will have the highest possible number of cells.
     virusSplit(cellIndexes, maxCells, defaultPlayerMass) {
         for (let cellIndex of cellIndexes) {
-            this.splitCell(cellIndex, maxCells - this.cells.length + 1, defaultPlayerMass);
+            this.splitCell(cellIndex, maxCells - this.cells.length + 1, defaultPlayerMass, VIRUS_SPLIT_CELL_SPEED);
         }
+    }
+
+    // The direction from a cell to the point the player is heading for
+    getAimDirection(cell) {
+        const x = this.x + this.target.x - cell.x, y = this.y + this.target.y - cell.y;
+        const length = Math.hypot(x, y);
+        return length > 0 ? { x: x / length, y: y / length } : { x: 1, y: 0 };
     }
 
     // Performs a split initiated by the player.
@@ -206,7 +224,7 @@ exports.Player = class {
         }
 
         for (let i = 0; i < cellsToCreate; i++) {
-            this.splitCell(i, 2, defaultPlayerMass);
+            this.splitCell(i, 2, defaultPlayerMass, SPLIT_CELL_SPEED, this.getAimDirection(this.cells[i]));
         }
     }
 
@@ -361,7 +379,8 @@ exports.PlayerManager = class {
         for (var i = 0; i < Math.min(10, this.data.length); i++) {
             topPlayers.push({
                 id: this.data[i].id,
-                name: this.data[i].name
+                name: this.data[i].name,
+                score: Math.round(this.data[i].massTotal)
             });
         }
         return topPlayers;
