@@ -60,9 +60,24 @@ div {
     font-size: 25px;
 }
 
+#status table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+#status td {
+    padding: 1px 0;
+    font-size: 16.1px;
+    text-align: left;
+}
+
+#status .points {
+    padding-left: 15px;
+    text-align: right;
+}
+
 #status .me {
     color: #FF8888;
-    font-size: 16.1px;
 }
 
 #score {

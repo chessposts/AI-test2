@@ -245,23 +245,13 @@ function setupSocket(socket) {
 
     socket.on('leaderboard', (data) => {
         leaderboard = data.leaderboard;
-        var status = '<span class="title">Leaderboard</span>';
+        var status = '<span class="title">Leaderboard</span><table>';
         for (var i = 0; i < leaderboard.length; i++) {
-            status += '<br />';
-            if (leaderboard[i].id == player.id) {
-                if (leaderboard[i].name.length !== 0)
-                    status += '<span class="me">' + (i + 1) + '. ' + leaderboard[i].name + "</span>";
-                else
-                    status += '<span class="me">' + (i + 1) + ". An unnamed cell</span>";
-            } else {
-                if (leaderboard[i].name.length !== 0)
-                    status += (i + 1) + '. ' + leaderboard[i].name;
-                else
-                    status += (i + 1) + '. An unnamed cell';
-            }
+            var name = isUnnamedCell(leaderboard[i].name) ? 'An unnamed cell' : leaderboard[i].name;
+            status += (leaderboard[i].id == player.id ? '<tr class="me">' : '<tr>') +
+                '<td>' + (i + 1) + '. ' + name + '</td><td class="points">' + leaderboard[i].score + '</td></tr>';
         }
-        //status += '<br />Players: ' + data.players;
-        document.getElementById('status').innerHTML = status;
+        document.getElementById('status').innerHTML = status + '</table>';
     });
 
     socket.on('serverMSG', function (data) {

@@ -90,7 +90,7 @@ class Snapshots {
             player: blendPlayer(from.player, to.player, amount),
             users: blendList(from.users, to.users, amount, blendPlayer),
             massFood: blendList(from.massFood, to.massFood, amount, blendEntity),
-            viruses: from.viruses,
+            viruses: blendList(from.viruses, to.viruses, amount, blendEntity),
             food: this.food
         };
     }

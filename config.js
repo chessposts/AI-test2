@@ -14,7 +14,8 @@ module.exports = {
             from: 100,
             to: 150
         },
-        splitMass: 180,
+        reward: 100, // Mass gained by destroying a virus
+        feedToSplit: 100, // Mass that has to be thrown into a virus to shoot a new one out of it
         uniformDisposition: false,
 	},
     gameWidth: 5000,

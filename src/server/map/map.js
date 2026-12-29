@@ -38,6 +38,16 @@ exports.extractMassFood = (massFood) => ({
     hue: massFood.hue
 });
 
+exports.extractVirus = (virus) => ({
+    id: virus.id,
+    x: round(virus.x),
+    y: round(virus.y),
+    radius: round(virus.radius),
+    fill: virus.fill,
+    stroke: virus.stroke,
+    strokeWidth: virus.strokeWidth
+});
+
 // Food never moves, so it is only sent when it appears or disappears.
 // `knownFood` is the set of ids the client already has. It is updated to match `visibleFood`.
 exports.getFoodChanges = (visibleFood, knownFood) => {
@@ -99,7 +109,7 @@ exports.Map = class {
                 screenHeight: currentPlayer.screenHeight / currentPlayer.zoom + VIEW_MARGIN * 2
             };
             var visibleFood = this.food.data.filter(entity => isVisibleEntity(entity, view, false));
-            var visibleViruses = this.viruses.data.filter(entity => isVisibleEntity(entity, view));
+            var visibleViruses = this.viruses.data.filter(entity => isVisibleEntity(entity, view)).map(exports.extractVirus);
             var visibleMass = this.massFood.data.filter(entity => isVisibleEntity(entity, view)).map(exports.extractMassFood);
 
             var visiblePlayers = [];
